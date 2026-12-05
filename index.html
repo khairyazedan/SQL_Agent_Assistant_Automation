@@ -61,7 +61,10 @@ form button:disabled{opacity:.5;cursor:wait}
 .stamp.ok{color:var(--ok)} .stamp.bad{color:var(--bad)}
 .sec h3{margin:0 0 5px;font-size:13px;color:var(--muted);font-weight:600}
 pre{margin:0;padding:11px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;font:12.5px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word;color:#cfe9ee}
-.sec p{margin:0}
+.sec p{margin:0;white-space:pre-wrap}
+.chart{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#fff}
+.chartnote{font-size:12.5px;color:var(--muted);margin-top:5px}
+.chartnote a{color:var(--nile)}
 .reset{font:inherit;font-size:12.5px;color:var(--muted);background:none;border:1px solid var(--line);border-radius:8px;padding:3px 10px;cursor:pointer}
 @media (max-width:980px){body{height:auto}main{grid-template-columns:1fr}.panel{min-height:340px}header{flex-wrap:wrap}}
 @media (prefers-reduced-motion:reduce){#log li.run i{animation:none}}
@@ -179,19 +182,26 @@ function finishLog(kind){
 function parse(out){
   const sql = (out.match(/Query used:\s*```(?:sql)?\s*([\s\S]*?)```/i)||[])[1];
   const period = (out.match(/Data period:\s*(.+)/i)||[])[1];
-  const summary = out.split(/Query used:/i)[0].trim();
+  const img = (out.match(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/)||[])[1];
+  const clean = out.replace(/!\[[^\]]*\]\([^)]*\)/g,"").trim();
+  const summary = clean.split(/Query used:/i)[0].trim();
   const empty = !out.trim();
   const tech = /technical problem/i.test(out);
   const blocked = !sql && /(can['’]?t|cannot|not able|unable|read-only|protected)/i.test(out);
   const kind = empty||tech ? "error" : blocked ? "blocked" : "ok";
-  const kpi = (summary.match(/(-?\d[\d,]*(?:\.\d+)?)\s*(EGP|ج\.م|%)/i)||[]);
-  return {sql:sql&&sql.trim(), period:period&&period.trim(), summary, kind, kpi};
+  let kpi = [];
+  if(!img){
+    kpi = summary.match(/(-?\d[\d,]*(?:\.\d+)?)\s*(EGP|ج\.م|%)/i);
+    if(!kpi){ const m=summary.match(/EGP\s*(-?\d[\d,]*(?:\.\d+)?)/i); kpi = m?[m[0],m[1],"EGP"]:[]; }
+  }
+  return {sql:sql&&sql.trim(), period:period&&period.trim(), summary, kind, kpi, img};
 }
 function renderReport(p){
   const r=$("report");
   let h="";
   if(p.kind==="ok"){
     h+=`<div class="stamp ok">Guard: approved</div>`;
+    if(p.img) h+=`<div class="sec"><h3>Chart</h3><a href="${esc(p.img)}" target="_blank" rel="noopener"><img class="chart" src="${esc(p.img)}" alt="Chart of the result" referrerpolicy="no-referrer"></a><div class="chartnote">Click the chart to open it full size.</div></div>`;
     if(p.kpi[1]) h+=`<div class="kpi"><div class="v">${esc(p.kpi[1])} ${esc(p.kpi[2])}</div><div class="l">headline figure from the answer</div></div>`;
     h+=`<div class="sec"><h3>Answer</h3><p dir="auto">${esc(p.summary)}</p></div>`;
     if(p.sql) h+=`<div class="sec"><h3>Query used</h3><pre>${esc(p.sql)}</pre></div>`;
@@ -207,6 +217,9 @@ function renderReport(p){
     $("repState").textContent="failed";
   }
   r.innerHTML=h;
+  r.querySelectorAll("img.chart").forEach(im=>{
+    im.onerror=()=>{ im.parentElement.outerHTML=`<p class="chartnote">The chart could not load. <a href="${esc(p.img)}" target="_blank" rel="noopener">Open it in a new tab</a>.</p>`; };
+  });
 }
 
 /* ---------- talk to n8n (or demo) ---------- */
@@ -242,7 +255,7 @@ async function ask(q){
     const p=parse(out);
     typing.remove();
     if(p.kind==="error") bubble("The workflow returned no answer. Try again.","err");
-    else bubble(p.summary||out,"bot");
+    else bubble(p.summary||(p.img?"Here is your chart. It is in the Result panel.":out),"bot");
     finishLog(p.kind); renderReport(p);
   }catch(e){
     typing.remove();
