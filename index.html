@@ -116,6 +116,7 @@ const STEPS = [
   ["AI Agent", "turning the question into SQL"],
   ["SQL Guard", "one SELECT, approved views only, no personal data"],
   ["Postgres", "read-only query"],
+  ["make_chart", "builds a chart image, only when the question needs one"],
   ["Audit log", "request saved"]
 ];
 const EXAMPLES = [
@@ -148,8 +149,10 @@ function bubble(text, cls){
 bubble("Hi! Ask me about NileMart sales, orders, products, returns or regions. Try one of the examples below.","bot");
 
 /* ---------- workflow steps ---------- */
+const CHART=5, AUDIT=6;
 function buildLog(){
   logEl.innerHTML = STEPS.map(s=>`<li><i></i><div><b>${s[0]}</b><em>${s[1]}</em></div></li>`).join("");
+  logEl.children[CHART].className="skip";   /* dim until a chart is really built */
   $("idle").hidden=true; logEl.hidden=false; $("logState").textContent="running";
 }
 function mark(i,cls,note){
@@ -163,17 +166,20 @@ function animateWhileWaiting(){
     if(i<3){ mark(i,"ok"); i++; mark(i,"run"); }   /* stops on the AI Agent / guard step */
   },900);
 }
-function finishLog(kind){
+function finishLog(kind, hasChart){
   clearInterval(timer);
   for(let i=0;i<3;i++) mark(i,"ok");
   if(kind==="ok"){
-    mark(3,"ok","query approved"); mark(4,"ok","rows returned"); mark(5,"ok","saved to audit_log");
+    mark(3,"ok","query approved"); mark(4,"ok","rows returned");
+    if(hasChart) mark(CHART,"ok","chart image built");
+    else mark(CHART,"skip","not needed for this question");
+    mark(AUDIT,"ok","saved to audit_log");
     $("logState").textContent="succeeded";
   } else if(kind==="blocked"){
-    mark(3,"bad","BLOCKED by the safety guard"); mark(4,"skip","not run"); mark(5,"ok","blocked attempt logged");
+    mark(3,"bad","BLOCKED by the safety guard"); mark(4,"skip","not run"); mark(CHART,"skip","not run"); mark(AUDIT,"ok","blocked attempt logged");
     $("logState").textContent="blocked";
   } else {
-    for(let i=2;i<6;i++) mark(i,i===2?"bad":"skip");
+    for(let i=2;i<=AUDIT;i++) mark(i,i===2?"bad":"skip");
     $("logState").textContent="failed";
   }
 }
@@ -256,7 +262,7 @@ async function ask(q){
     typing.remove();
     if(p.kind==="error") bubble("The workflow returned no answer. Try again.","err");
     else bubble(p.summary||(p.img?"Here is your chart. It is in the Result panel.":out),"bot");
-    finishLog(p.kind); renderReport(p);
+    finishLog(p.kind,!!p.img); renderReport(p);
   }catch(e){
     typing.remove();
     const why = e.name==="AbortError" ? "The request timed out." : "Could not reach the workflow ("+e.message+"). Check the URL and the CORS setting.";
